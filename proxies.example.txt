@@ -1,0 +1,2 @@
+# Rename to proxies.txt to use. Your own proxies, one per line. The first is used until it goes down.
+# http://user:password@host:port

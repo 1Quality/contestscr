@@ -1,0 +1,69 @@
+name: Contest monitor
+
+on:
+  schedule:
+    - cron: "17 * * * *" # every hour; off the hour, when GitHub is less busy
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contest-monitor # never two checks at once, so nothing is posted twice
+
+env:
+  TZ: America/Toronto # decides when 9:00 is, for the daily digest
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+    steps:
+      - name: Stop here until the webhook is set
+        if: env.DISCORD_WEBHOOK_URL == ''
+        run: echo "::warning::Add the DISCORD_WEBHOOK_URL repository secret to start the monitor."
+
+      - uses: actions/checkout@v7
+        if: env.DISCORD_WEBHOOK_URL != ''
+
+      - uses: actions/setup-python@v7
+        if: env.DISCORD_WEBHOOK_URL != ''
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Load what was already seen and posted
+        if: env.DISCORD_WEBHOOK_URL != ''
+        uses: actions/cache/restore@v6
+        with:
+          path: output/*.sqlite
+          key: state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: state-
+
+      - name: Check every site
+        id: check
+        if: env.DISCORD_WEBHOOK_URL != ''
+        env:
+          PROXIES: ${{ secrets.PROXIES }}
+        run: |
+          pip install -q -r requirements.txt
+          if [ -n "$PROXIES" ]; then printf '%s\n' "$PROXIES" > proxies.txt; fi
+          python -m contest_scraper
+
+      - name: Save what was seen and posted
+        if: always() && steps.check.outcome != 'skipped'
+        uses: actions/cache/save@v6
+        with:
+          path: output/*.sqlite
+          key: state-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - uses: actions/upload-artifact@v7
+        if: steps.check.outcome == 'success'
+        with:
+          name: report
+          path: |
+            output/report.html
+            output/*.csv
+          retention-days: 3
