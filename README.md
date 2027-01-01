@@ -25,6 +25,12 @@ For Discord, put your webhook URL in `discord_webhook.txt` next to these files. 
 - Times use `TZ` in the workflow file (Toronto by default).
 - Don't also run `monitor.bat` with the same webhook: each keeps its own memory, so you would get everything twice.
 
+## Web page
+
+Every check rebuilds `report.html`: all giveaways that are still open, new ones first, then closing soonest, with search and filters, plus what was filtered out and why.
+
+To have it online and updating by itself, turn on GitHub Pages: Settings > Pages > Source: **GitHub Actions**. The next check publishes it at `https://<your user name>.github.io/<repository>/`. On GitHub's free plan this needs a public repository. The page itself is public either way; the Discord webhook stays secret. In a public repository, GitHub pauses scheduled runs after 60 days without changes to the code; it emails you first, and the Actions tab has a button to turn them back on.
+
 ## What Discord gets
 
 - **One digest a day** (after 9:00 by default): a single message with up to 8 contests, each a short card: prize, closing date, number of prizes, who can enter, protections (captchas etc.), links. The best 8 are picked, then contests found since the last digest come first (marked 🆕) and the rest run from closing soonest to latest.

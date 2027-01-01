@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import csv
-import html
 import json
 import os
+import re
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .models import Contest
 
@@ -81,6 +81,27 @@ class Store:
             self.db.executemany("INSERT OR REPLACE INTO aliases VALUES (?,?)", [(x, c.key) for x in c.aliases])
         self.db.commit()
 
+    def new_since(self) -> str:
+        """Contests first seen after this count as new: the last 24 hours, but not the very first check."""
+        first = self.db.execute("SELECT MIN(first_seen) FROM contests").fetchone()[0]
+        if not first:
+            return "9999"
+        hour = timedelta(hours=1)
+        return max(datetime.now() - 24 * hour, datetime.fromisoformat(first) + hour).isoformat(timespec="seconds")
+
+    def still_open(self, seen: set[str]) -> list[Contest]:
+        """Contests found earlier that have scrolled off the sites' latest posts but have not closed."""
+        now = datetime.now()
+        rows = self.db.execute("SELECT data, first_seen FROM contests WHERE end_date>=? OR (end_date='' AND last_seen>=?)",
+                               (now.date().isoformat(), (now - timedelta(days=14)).isoformat())).fetchall()
+        out = []
+        for data, first in rows:
+            c = Contest.from_dict(json.loads(data))
+            if not seen.intersection(c.all_ids):
+                c.first_seen, c.is_new = first, False
+                out.append(c)
+        return out
+
     def was_notified(self, c: Contest) -> bool:
         marks = ",".join("?" * len(c.all_ids))
         return bool(self.db.execute(f"SELECT 1 FROM contests WHERE notified_at IS NOT NULL AND id IN ({marks})", c.all_ids).fetchone())
@@ -96,75 +117,31 @@ class Store:
         self.db.commit()
 
 
-def write_html(items: list[Contest], path: str) -> None:
-    data = json.dumps([c.to_dict() for c in items], ensure_ascii=False).replace("</", "<\\/")
-    generated = datetime.now().strftime("%Y-%m-%d %H:%M")
+def _page_row(c: Contest, new_since: str) -> dict:
+    """Only what the page shows; it may be public, so no raw scraped text beyond short excerpts."""
+    from .notify import protections_text
+    clip = lambda t, n: t if len(t) <= n else t[:n].rsplit(" ", 1)[0] + "…"
+    prize = c.summary.split(" · ")[0]
+    plain = lambda t: " ".join(re.findall(r"\w+", t.lower()))
+    freq = {"single": "Once", "once": "Once", "other": ""}.get(c.entry_frequency.lower(), c.entry_frequency.capitalize())
+    who = " and ".join({"CA": "Canada", "US": "US"}.get(r, r) for r in c.regions) or "See rules"
+    if c.excluded_regions and "CA" in c.regions:
+        who += " (not " + ", ".join(c.excluded_regions) + ")"
+    return {"title": c.title, "sponsor": c.sponsor, "win": "" if not prize.startswith("Win ") or plain(prize) in plain(c.title) else prize,
+            "url": c.contest_url, "rules": c.rules_url, "src": c.sources[:3], "end": c.end_date, "start": c.start_date, "draw": c.draw_date,
+            "posted": c.posted_date, "top": c.value_top, "n": c.num_prizes or 0, "iw": c.instant_win, "regs": c.regions,
+            "not": c.excluded_regions, "who": who, "freq": freq, "prot": protections_text(c),
+            "prizes": clip(c.prizes or "", 350), "steps": [clip(x, 180) for x in c.entry_steps[:3]],
+            "isnew": bool(new_since and c.first_seen > new_since)}
+
+
+def write_html(items: list[Contest], path: str, dropped: list[Contest] = (), new_since: str = "") -> None:
+    data = {"built": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "items": [_page_row(c, new_since) for c in items],
+            "dropped": [{"title": c.title, "url": c.contest_url or c.listing_url, "why": c.excluded_reason}
+                        for c in sorted(dropped, key=lambda c: c.excluded_reason) if c.excluded_reason != "Already closed"]}
+    with open(os.path.join(os.path.dirname(__file__), "page.html"), encoding="utf-8") as f:
+        page = f.read()
+    blob = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
     with open(path, "w", encoding="utf-8") as f:
-        f.write(_TEMPLATE.replace("__DATA__", data).replace("__GENERATED__", html.escape(generated)))
-
-
-_TEMPLATE = r"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Contest Report</title>
-<style>
-:root{--bg:#f6f7f9;--card:#fff;--fg:#1d2330;--muted:#5d6678;--line:#e2e5ea;--accent:#c8102e;--chip:#eef1f5;--iw:#b7791f;--iwbg:#fdf3dc;--warn:#9b2c2c;--warnbg:#fde8e8}
-@media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--fg:#e6e9ef;--muted:#9aa3b2;--line:#2b3240;--accent:#ff5a6e;--chip:#252c38;--iw:#f6c453;--iwbg:#3a2f12;--warn:#ffb4b4;--warnbg:#3b1d1d}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-header{padding:20px 16px 8px;max-width:1200px;margin:auto}h1{margin:0 0 4px;font-size:22px}h1 span{color:var(--accent)}
-.sub{color:var(--muted)}.bar{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px;max-width:1200px;margin:auto;position:sticky;top:0;background:var(--bg);z-index:2;border-bottom:1px solid var(--line)}
-input,select{font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg)}input[type=search]{flex:1;min-width:180px}
-label{display:flex;align-items:center;gap:6px;color:var(--muted)}
-main{max-width:1200px;margin:auto;padding:12px 16px 40px;display:grid;gap:12px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
-.top{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}.t{font-weight:650;font-size:15px}.t a{color:inherit}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.chip{background:var(--chip);border-radius:999px;padding:2px 9px;font-size:12px}
-.iw{background:var(--iwbg);color:var(--iw);font-weight:600}.pr{background:var(--warnbg);color:var(--warn)}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:8px 0}
-.k{color:var(--muted);font-size:12px}.v{font-weight:550}.sum{margin:6px 0}
-details{margin-top:6px}summary{cursor:pointer;color:var(--muted)}ol{margin:6px 0;padding-left:20px}
-.links a{margin-right:12px;color:var(--accent)}.muted{color:var(--muted)}
-</style></head><body>
-<header><h1>US + Canada Contests <span>Report</span></h1><div class="sub">Generated __GENERATED__ · <span id="count"></span></div></header>
-<div class="bar">
-<input type="search" id="q" placeholder="Search title, sponsor, prize…">
-<select id="sort"><option value="end">Closing soonest</option><option value="posted">Newest posted</option><option value="value">Highest value</option><option value="prizes">Most prizes</option></select>
-<select id="reg"><option value="">US + Canada</option><option value="CA">Open to Canada</option><option value="US">Open to US</option></select>
-<select id="prov"><option value="">Any province</option></select>
-<label><input type="checkbox" id="nw"> New</label>
-<label><input type="checkbox" id="iw"> Instant win only</label>
-<label><input type="checkbox" id="open" checked> Hide expired</label>
-</div>
-<main id="list"></main>
-<script>
-const DATA=__DATA__;
-const PROV=["AB","BC","MB","NB","NL","NS","NT","NU","ON","PE","QC","SK","YT"];
-const $=s=>document.querySelector(s);PROV.forEach(p=>{const o=document.createElement('option');o.value=p;o.textContent='Open to '+p;$('#prov').append(o)});
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const val=c=>c.value_total||0;const FL={CA:"🇨🇦",US:"🇺🇸"};const usd=n=>n?"$"+n.toLocaleString():"";const safe=u=>/^https?:/i.test(u||"")?u:"#";const today=new Date().toISOString().slice(0,10);
-function render(){
- const q=$('#q').value.toLowerCase(),iw=$('#iw').checked,nw=$('#nw').checked,reg=$('#reg').value,open=$('#open').checked,prov=$('#prov').value,sort=$('#sort').value;
- let rows=DATA.filter(c=>(!nw||c.is_new)&&(!reg||c.regions.includes(reg))&&(!iw||c.instant_win)&&(!open||!c.end_date||c.end_date>=today)&&(!prov||!c.excluded_regions.includes(prov))
-  &&(!q||[c.title,c.sponsor,c.prizes,c.summary].join(' ').toLowerCase().includes(q)));
- rows.sort((a,b)=>sort=='end'?(a.end_date||'9999').localeCompare(b.end_date||'9999'):sort=='posted'?(b.posted_date||'').localeCompare(a.posted_date||''):sort=='value'?val(b)-val(a):(b.num_prizes||0)-(a.num_prizes||0));
- $('#count').textContent=rows.length+' of '+DATA.length+' contests';
- $('#list').innerHTML=rows.map(c=>{
-  const prot=(c.protections||[]).filter(p=>!p.startsWith('Rules:'));const rp=(c.protections||[]).filter(p=>p.startsWith('Rules:'));
-  const f=(k,v)=>v?`<div><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`:'';
-  return `<article class="card"><div class="top"><div class="t"><a href="${esc(safe(c.contest_url||c.listing_url))}" target="_blank" rel="noopener">${esc(c.title)}</a></div>
-  <div class="muted">${esc(c.sponsor)}</div></div>
-  <div class="chips">${c.is_new?'<span class="chip iw">NEW</span>':''}<span class="chip">${c.regions.map(r=>FL[r]||r).join(' ')}</span>${c.instant_win?'<span class="chip iw">⚡ Instant win</span>':''}${c.entry_frequency?`<span class="chip">${esc(c.entry_frequency)}</span>`:''}
-  ${c.min_age?`<span class="chip">${esc(c.min_age)}</span>`:''}${c.excluded_regions.length?`<span class="chip">No ${esc(c.excluded_regions.join(', '))}</span>`:''}
-  ${c.purchase?`<span class="chip">${esc(c.purchase)}</span>`:''}${prot.map(p=>`<span class="chip pr">🛡 ${esc(p)}</span>`).join('')}
-  ${(c.platforms||[]).map(p=>`<span class="chip">${esc(p)}</span>`).join('')}</div>
-  <div class="grid">${f('Start',c.start_date)}${f('Closes',c.end_date)}${f('Draw',c.draw_date)}${f('# Prizes',c.num_prizes)}${f('Best prize',usd(c.value_top))}${f('Total value',usd(c.value_total))}</div>
-  <div class="sum">${esc(c.summary)}</div>
-  ${c.prizes?`<details><summary>Prizes</summary><p>${esc(c.prizes)}</p></details>`:''}
-  ${c.entry_steps.length?`<details><summary>Entry steps</summary><ol>${c.entry_steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol></details>`:''}
-  ${(c.eligibility||rp.length)?`<details><summary>Eligibility &amp; rule restrictions</summary><p>${esc(c.eligibility)}</p><ul>${rp.map(p=>`<li>${esc(p.slice(7))}</li>`).join('')}</ul></details>`:''}
-  ${c.notes.length?`<details><summary>Notes</summary><ul>${c.notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul></details>`:''}
-  <div class="links" style="margin-top:8px">${c.contest_url?`<a href="${esc(safe(c.contest_url))}" target="_blank" rel="noopener">Enter</a>`:''}
-  ${c.rules_url?`<a href="${esc(safe(c.rules_url))}" target="_blank" rel="noopener">Official rules</a>`:'<span class="muted">Rules not found</span>'}
-  ${c.sources.map(s=>`<a href="${esc(safe(s.url))}" target="_blank" rel="noopener">${esc(s.name)}</a>`).join('')}</div></article>`}).join('')||'<p class="muted">No contests match.</p>';
-}
-['#q','#nw','#reg','#sort','#prov','#iw','#open'].forEach(s=>$(s).addEventListener('input',render));render();
-</script></body></html>"""
+        f.write(page.replace("__DATA__", blob, 1))

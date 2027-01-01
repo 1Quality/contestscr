@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  pages: read
 
 concurrency:
   group: contest-monitor # never two checks at once, so nothing is posted twice
@@ -23,6 +24,8 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      page: ${{ steps.pages.outputs.ready }}
     env:
       DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
     steps:
@@ -72,3 +75,37 @@ jobs:
             output/report.html
             output/*.csv
           retention-days: 3
+
+      - name: Is the web page switched on?
+        id: pages
+        if: steps.check.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null)" = workflow ]; then
+            mkdir site && cp output/report.html site/index.html
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::The web page is not published because GitHub Pages is off."
+          fi
+
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.pages.outputs.ready == 'true'
+        with:
+          path: site
+          retention-days: 1
+
+  publish:
+    needs: check
+    if: needs.check.outputs.page == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

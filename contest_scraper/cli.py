@@ -165,8 +165,11 @@ def run_once(a) -> None:
         write_json(kept, os.path.join(a.out, "contests.json"))
         write_csv(kept, os.path.join(a.out, "contests.csv"))
         write_csv(dropped, os.path.join(a.out, "excluded.csv"))
-        write_html(kept, os.path.join(a.out, "report.html"))
         store.upsert(items)
+        # the page lists everything still open, not only what the sites show today
+        seen = {i for c in items for i in c.all_ids}
+        earlier = [c for c in store.still_open(seen) if not exclusion_reason(c, rules) and (c.instant_win or not a.instant_only)]
+        write_html(kept + earlier, os.path.join(a.out, "report.html"), dropped, store.new_since())
 
         listing_hosts = ("contestcanada", "contestgirl", "redflagdeals", "canadianfreestuff", "online-sweepstakes",
                          "sweetiessweeps", "freebieshark", "contestbee")

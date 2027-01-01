@@ -92,7 +92,7 @@ _SHORT = [("Cloudflare CDN", "Cloudflare (no challenge)"), ("Cloudflare bot chal
           ("IP/device", "one entry per device")]
 
 
-def _protections(c: Contest) -> str:
+def protections_text(c: Contest) -> str:
     """Two short lines: what the entry page uses, and what the rules ask for."""
     page, rules = [], []
     for p in c.protections:
@@ -124,7 +124,7 @@ def card(c: Contest, new: bool = False) -> dict:
     fields = [{"name": "📅 Closes", "value": _closes(c), "inline": True},
               {"name": "🏆 Prizes", "value": _prizes(c), "inline": True},
               {"name": "🎟️ Entry", "value": _entry(c), "inline": True},
-              {"name": "🛡️ Protections", "value": _protections(c), "inline": False},
+              {"name": "🛡️ Protections", "value": protections_text(c), "inline": False},
               {"name": "\u200b", "value": "🔗 " + " · ".join(x for x in links if x), "inline": False}]
     if not any(links):
         fields.pop()

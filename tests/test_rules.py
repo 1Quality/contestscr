@@ -134,9 +134,9 @@ class Spam(unittest.TestCase):
 
     def test_protections_line(self):
         x = make("Win $9,000", protections=["reCAPTCHA v3 (invisible score)", "Rules: skill-testing question"])
-        self.assertEqual(nt._protections(x), "Page: reCAPTCHA v3\nRules: skill question")
-        self.assertIn("none found", nt._protections(make("Win $9,000")))
-        self.assertIn("couldn't check", nt._protections(make("Win $9,000", url="")))
+        self.assertEqual(nt.protections_text(x), "Page: reCAPTCHA v3\nRules: skill question")
+        self.assertIn("none found", nt.protections_text(make("Win $9,000")))
+        self.assertIn("couldn't check", nt.protections_text(make("Win $9,000", url="")))
 
     def test_message_fits_discord_limits(self):
         items = [make("Win a trip " + "very long title " * 20, url=f"https://x.example/{i}?" + "q" * 280) for i in range(15)]
@@ -182,6 +182,26 @@ class Spam(unittest.TestCase):
         m = merge_all([a, b])
         self.assertEqual(len(m), 1)
         self.assertEqual(set(m[0].all_ids), ids)
+
+
+class Page(unittest.TestCase):
+    def test_page_is_safe_and_keeps_open_contests(self):
+        from contest_scraper.output import write_html
+        with tempfile.TemporaryDirectory() as d:
+            store = Store(os.path.join(d, "s.sqlite"))
+            old = make("Win $9,000 earlier", url="https://x.example/old")
+            closed = make("Win $9,000 closed", url="https://x.example/closed", end="2020-01-01")
+            store.upsert([old, closed])
+            self.assertEqual([c.title for c in store.still_open(set())], [old.title])
+            self.assertEqual(store.still_open({old.key}), [])
+            self.assertGreater(store.new_since(), old.first_seen or "2000")  # the very first check is not "new"
+            store.close()
+            out = os.path.join(d, "r.html")
+            write_html([make("Win $9,000 </script><script>alert(1)</script>")], out)
+            with open(out, encoding="utf-8") as f:
+                page = f.read()
+            self.assertNotIn("<script>alert", page)
+            self.assertNotIn("__DATA__", page)
 
 
 class Cooldown(unittest.TestCase):
