@@ -67,7 +67,7 @@ def parse_args(argv=None):
     g = ap.add_argument_group("Discord")
     g.add_argument("--discord-webhook", default=os.environ.get("DISCORD_WEBHOOK_URL", "").strip(), help="or set DISCORD_WEBHOOK_URL")
     g.add_argument("--digest-hour", type=int, default=9, help="send the daily digest after this hour, 0-23 (default 9)")
-    g.add_argument("--digest-size", type=int, default=12, help="max contests in the digest (default 12)")
+    g.add_argument("--digest-size", type=int, default=8, help="max contests in the digest (default 8, at most 10)")
     g.add_argument("--alerts-per-day", type=int, default=5, help="max immediate alerts per day (default 5, 0 = digest only)")
     g.add_argument("--digest-now", action="store_true", help="send a digest now")
     g.add_argument("--discord-dry-run", action="store_true", help="write discord_preview.json instead of posting")

@@ -75,6 +75,8 @@ def exclusion_reason(c: Contest, r: Rules) -> str:
         return x
     if r.region != "both" and c.regions and r.region.upper() not in c.regions:
         return f"Region: open to {'/'.join(c.regions)} only"
+    if not r.allow_purchase and c.receipt:
+        return "Receipt needed (no simple online free entry)"
     if not r.allow_purchase and c.purchase == "required":
         return "Purchase required (no free entry found)"
     if not r.allow_junk:

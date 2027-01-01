@@ -16,7 +16,7 @@ For Discord, put your webhook URL in `discord_webhook.txt` next to these files. 
 `.github/workflows/monitor.yml` checks every hour on GitHub's servers.
 
 1. In the repository: Settings > Secrets and variables > Actions > New repository secret. Name `DISCORD_WEBHOOK_URL`, value your webhook URL.
-2. Actions tab > Contest monitor > Run workflow, to start the first check now.
+2. Actions tab > Contest monitor > Run workflow, to start the first check now. Tick "Send a digest now" to get one without waiting for the morning.
 
 - To pause it: Actions > Contest monitor > "..." > Disable workflow.
 - The full report and the list of dropped contests are attached to each run (kept 3 days).
@@ -27,7 +27,7 @@ For Discord, put your webhook URL in `discord_webhook.txt` next to these files. 
 
 ## What Discord gets
 
-- **One digest a day** (after 9:00 by default): a single message with up to 12 contests, one line each, prize first.
+- **One digest a day** (after 9:00 by default): a single message with up to 8 contests, each a short card: prize, closing date, number of prizes, who can enter, links.
 - **Immediate alerts** only for contests that have just appeared: instant wins, and prizes of $1,000+ closing within 2 days. At most 5 contests a day.
 - Nothing is posted twice, even when a second site lists the same contest later.
 - Contests with no stated value stay in the report but are not posted, unless the prize is obviously big (trip, console, car...).
@@ -40,13 +40,14 @@ Everything dropped is listed with the reason in `output/excluded.csv`.
 | Filter | Rule | Change it with |
 |---|---|---|
 | Purchase | buying something is the only way in (free-entry contests are kept and labelled) | `--allow-purchase` |
+| Receipt | entering takes a receipt, unless the free entry is an online form | `--allow-purchase` |
 | Low value | total prizes under $500, or $100 for instant wins; best prize under $25 | `--min-value`, `--min-instant-value`, `--min-top-prize` |
 | Junk prizes | stickers, coupons, samples, mugs, T-shirts, ebooks... worth under $100 | `--allow-junk` |
 | Hard to enter | essays, photo/video, voting, radio code words, nominations, in-person, mail-in-only free entry | `--allow-hard` |
 | Social media | Instagram, Facebook, X, TikTok, Threads needed to enter | `--allow-social` |
 | Gleam | | `--allow-gleam` |
 
-Other options: `--region ca|us`, `--instant-only`, `--days 3`, `--instant-days 30`, `--interval 45`, `--digest-hour 9`, `--digest-size 12`, `--alerts-per-day 5`, `--digest-now`, `--refresh`. See `python -m contest_scraper --help`.
+Other options: `--region ca|us`, `--instant-only`, `--days 3`, `--instant-days 30`, `--interval 45`, `--digest-hour 9`, `--digest-size 8` (at most 10), `--alerts-per-day 5`, `--digest-now`, `--refresh`. See `python -m contest_scraper --help`.
 
 ## Sources
 

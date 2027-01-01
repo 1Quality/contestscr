@@ -9,7 +9,7 @@ from bs4 import BeautifulSoup
 
 from . import extract as ex
 from . import protections as pr
-from .judge import hard_reasons, purchase_status, regions_of, prize_count, short_summary, value_of
+from .judge import hard_reasons, purchase_status, receipt_needed, regions_of, prize_count, short_summary, value_of
 from .models import SCHEMA, Contest, clean_url, norm_title, normalize_url
 
 _RULES_TEXT = re.compile(r"official (?:contest |sweepstakes )?rules|contest rules|full rules|rules and regulations|"
@@ -201,6 +201,7 @@ def apply_extraction(c: Contest, texts: list[tuple[str, str]]) -> None:
     c.num_prizes = prize_count(title, listing) or c.num_prizes
     c.purchase = purchase_status("\n".join([title, listing, rtext]))
     c.purchase_required = c.purchase
+    c.receipt = receipt_needed("\n".join([title, listing, rtext]))
     c.hard = hard_reasons(title, listing, c.entry_steps, rtext, c.purchase)
     c.regions = sorted(set(c.regions) | set(regions_of(c.home_region, listing, c.eligibility, rtext)))
     c.summary = short_summary(c)

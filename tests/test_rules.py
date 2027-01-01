@@ -34,9 +34,18 @@ class Filters(unittest.TestCase):
         self.assertEqual(why("Win a laptop valued at $1,300", "Follow us on Facebook. Enter with the online entry form."), "")
 
     def test_purchase(self):
-        self.assertIn("Purchase", why("Win $5,000", "Buy any two participating products and upload your receipt to enter."))
+        self.assertIn("Purchase", why("Win $5,000", "Buy any two participating products to enter."))
         self.assertEqual(why("Win $5,000", "Buy any two products to enter. No purchase necessary: use the online entry form."), "")
         self.assertEqual(why("Win $5,000", "Enter online. Get a bonus entry with any purchase."), "")
+
+    def test_receipt(self):
+        buy = "Buy any two products and upload your receipt to enter. "
+        self.assertIn("Receipt", why("Win $5,000", buy))
+        self.assertRegex(why("Win $5,000", buy + "To enter without making a purchase, mail a 3 x 5 card to the address below."), "Receipt|mail")
+        self.assertIn("Receipt", why("Win $5,000", "No purchase necessary. Write your name on the back of your receipt and place it in the box."))
+        self.assertEqual(why("Win $5,000", buy + "No purchase entry: complete the online entry form on the website."), "")
+        self.assertEqual(why("Win $5,000", "Enter online. Entries are void upon receipt of a duplicate. Sponsor will send a prize after receipt of the release."), "")
+        self.assertEqual(why("Win $5,000", "Enter online. Lost or stolen gift cards are replaced only with the original purchase receipt."), "")
 
     def test_value(self):
         self.assertIn("Low value", why("Win a $50 gift card"))
@@ -53,6 +62,15 @@ class Filters(unittest.TestCase):
             self.assertIn("Hard", why("Win $5,000", t), t)
         mail = "Buy any two products to enter. To enter without making a purchase, hand print your name on a 3 x 5 card and send it by mail."
         self.assertIn("mail", why("Win $5,000", mail))
+
+    def test_mail_only_free_entry(self):
+        buy = "Purchase a specially-marked bag and scan the code. "
+        post = ('Without purchase: hand print your name, email address and phone number on a 3" x 5" card, place in a stamped '
+                "envelope and mail to: Tickets Promotion, P.O. Box 1, Rye, NY. ")
+        self.assertIn("by mail only", why("Win $5,000", buy + post, instant_win=True))
+        self.assertIn("by mail only", why("Win $5,000", buy + "No purchase necessary. The rules are available online at www.x.example. " + post))
+        self.assertEqual(why("Win $5,000", buy + "No purchase entry: visit www.x.example and complete the online form, or mail a 3 x 5 card."), "")
+        self.assertEqual(why("Win $5,000", buy + "No purchase necessary. Enter online daily. For a copy of the rules send a self-addressed stamped envelope."), "")
 
     def test_social_and_gleam(self):
         self.assertIn("Social", why("Win $5,000", url="https://www.instagram.com/p/1"))
@@ -102,7 +120,17 @@ class Spam(unittest.TestCase):
         self.run_(items)
         self.run_(items + self.batch(5, "new"))
         self.assertEqual(len(self.posts), 1)
-        self.assertLessEqual(len(self.posts[0]["embeds"][0]["description"]), 4096)
+        self.assertEqual(len(self.posts[0]["embeds"]), 8)
+
+    def test_message_fits_discord_limits(self):
+        items = [make("Win a trip " + "very long title " * 20, url=f"https://x.example/{i}?" + "q" * 280) for i in range(15)]
+        msg, used = nt.build(items, "Top")
+        self.assertEqual(len(used), len(msg["embeds"]))
+        self.assertLessEqual(len(used), 10)
+        self.assertLessEqual(sum(nt._size(e) for e in msg["embeds"]), 6000)
+        for e in msg["embeds"]:
+            self.assertLessEqual(len(e["title"]), 256)
+            self.assertTrue(all(0 < len(f["value"]) <= 1024 for f in e["fields"]))
 
     def test_backlog_does_not_alert(self):
         items = self.batch(30, "iw", instant_win=True)
@@ -116,7 +144,7 @@ class Spam(unittest.TestCase):
         self.run_(self.batch(1, "first"))
         for i in range(4):
             self.run_(self.batch(3, f"iw{i}", instant_win=True))
-        self.assertEqual(sum(m["embeds"][0]["description"].count("**[") for m in self.posts[1:]), 5)
+        self.assertEqual(sum(len(m["embeds"]) for m in self.posts[1:]), 5)
 
     def test_same_contest_elsewhere_not_reposted(self):
         self.run_([make("Win a Kinder Bueno Fan Cave $9,000", src="A", url="https://a.example/1", instant_win=True)])

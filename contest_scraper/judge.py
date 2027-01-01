@@ -81,7 +81,7 @@ _FREE = re.compile(r"no purchase (?:is |or \w+ (?:is )?)?(?:necessary|required|n
 _BUY = re.compile(r"(?<!no )\bpurchase (?:is )?required|must (?:first )?(?:make a |be )?(?:purchas|buy)|"
                   r"\b(?:with|after|when you make) (?:the |any |every |each |a |an )?(?:qualifying |eligible |minimum )?purchase\b|"
                   r"\b(?:buy|purchase|order) (?:any|an?|one|two|\d+|participating|specially|eligible|select)\b|"
-                  r"\bspend (?:at least |over )?\$|(?:upload|submit|scan|send|text|keep)\b.{0,40}\breceipt|proof of purchase|"
+                  r"\bspend (?:at least |over )?\$|(?:upload|submit|scan|send|text|keep)\b.{0,40}\breceipts?\b(?! of)|proof of purchase|"
                   r"specially[- ]marked|inside (?:the |your )?(?:pack|package|box)|\bPIN\b|unique code", re.I)
 
 
@@ -91,6 +91,53 @@ def purchase_status(text: str) -> str:
     if buy:
         return "free entry available" if free else "required"
     return "no purchase necessary" if free else ""
+
+
+# a till receipt used to enter; not "upon receipt of your entry" or "proof of receipt"
+_RECEIPT = re.compile(r"\b(?:upload|submit|scan|send|text|e-?mail|photo\w*|picture|image|copy|snap|provide|enter|keep|retain|include)\w*\b[^.]{0,80}"
+                      r"\breceipts?\b(?! (?:of|by)\b)|\b(?:sales|store|purchase|till|cash register|itemized|original|valid|eligible|qualifying) receipts?\b(?! (?:of|by)\b)|"
+                      r"\breceipts? (?:upload|submission|number|must|may|image)|\b(?:on|back of) (?:your|the|a) receipt\b(?! of)|"
+                      r"\bre[çc]us? (?:de caisse|d.achat)", re.I)
+# small print that mentions receipts but is not about entering
+_RECEIPT_NOISE = re.compile(r"lost,? |stolen|replaced|hold harmless|\bliab|releas(?:e|ed|ing)\b|responsib|"
+                            r"receipts?,? (?:or |and )?(?:use|misuse|possession|acceptance|ownership|redemption)|"
+                            r"(?:possession|acceptance|delivery|use),? (?:or |and )?receipt", re.I)
+_FREE_ROUTE = re.compile(r"without (?:making )?(?:a |any )?(?:purchas|receipt)|no[- ]purchase (?:method|entry|option)|"
+                         r"altern(?:ate|ative) (?:method|means|mode)|AMOE|free (?:entry|method of entry)|"
+                         r"no purchase (?:is |or \w+ (?:is )?)?(?:necessary|required|needed)[^.]{0,80}\bto enter", re.I)
+
+
+def free_route(text: str) -> str:
+    """The sentences that explain how to enter without buying anything."""
+    sents = sentences(text)
+    return " ".join(" ".join(sents[i:i + 4]) for i, s in enumerate(sents) if _FREE_ROUTE.search(s))
+
+
+# instructions for posting something to the sponsor in order to enter
+_MAIL_STEP = re.compile(r"hand[- ]?(?:print|writ)|stamped|self-addressed|envelope|postmarked|\bpostage\b|"
+                        r"(?:3|three)\W{0,8}(?:\(3\)\W*)?(?:x|by|×)\W{0,4}(?:5|five)|\bmail(?: it| them)? to\b|mail-in", re.I)
+_ABOUT_ENTRY = re.compile(r"\benter\b|\bentr(?:y|ies)\b|\bAMOE\b|\bPIN|\bcodes?\b|game (?:play|piece)|\brequests?\b|without (?:a |any |making a )?purchase", re.I)
+_NOT_ENTRY = re.compile(r"(?:copy of|list of|request(?:ing)?) (?:the |these )?(?:\w+ )?(?:rules|winners?)|winners?'? list|names? of (?:the )?winner|"
+                        r"(?:claim|affidavit|release form|declaration)", re.I)
+# the free way in is a web form, as opposed to "include your email address"
+_WEB_ROUTE = re.compile(r"online (?:AMOE|entry|form|alternat\w+|method)|(?:visit|go to|log ?on to) (?:the |our )?(?:\w+ )?(?:www\.|https?:|web ?site|web ?page)|"
+                        r"(?:complete|fill (?:out|in)|submit) (?:the |an |our )?(?:\w+ ){0,3}(?:entry|request|registration|online|web) form|"
+                        r"(?:enter|request\w*) online|click", re.I)
+
+
+def mail_only(text: str) -> bool:
+    """True if the only way in without a purchase is to post something."""
+    steps = [x for x in sentences(text) if _MAIL_STEP.search(x) and _ABOUT_ENTRY.search(x) and not _NOT_ENTRY.search(x)]
+    route = free_route(text)
+    return bool(steps) and (not _WEB_ROUTE.search(route) or bool(re.search(r"\bthen\b[^.]{0,60}\bmail a\b", route, re.I)))
+
+
+def receipt_needed(text: str) -> bool:
+    """True if entering takes a receipt, unless the free way in is clearly a web form."""
+    if not any(_RECEIPT.search(s) and not _RECEIPT_NOISE.search(s) and not OPTIONAL.search(s) for s in sentences(text)):
+        return False
+    route = free_route(text)
+    return mail_only(text) or not (_WEB_ROUTE.search(route) and not _BY_MAIL.search(route))
 
 
 # ------------------------------------------------------------- difficulty
@@ -108,7 +155,6 @@ _HARD = [
 _HARD = [(n, re.compile(p, re.I)) for n, p in _HARD]
 _BY_MAIL = re.compile(r"\b(?:3|three)\W{0,8}(?:\(3\)\W*)?(?:x|by)\W{0,4}(?:5|five)|hand[- ]?(?:print|writ)|self-addressed|"
                       r"\b(?:by|via|regular|first[- ]class|postal)\s+(?:\w+\s)?mail\b|postage", re.I)
-_BY_WEB = re.compile(r"online|web ?site|www|http|e-?mail|entry form|click", re.I)
 
 
 def hard_reasons(title: str, listing: str, steps: list[str], rules: str, purchase: str) -> list[str]:
@@ -120,17 +166,12 @@ def hard_reasons(title: str, listing: str, steps: list[str], rules: str, purchas
             if name not in out and pat.search(s):
                 out.append(name)
     if purchase == "free entry available":
-        # how does the free route work? look at the sentences right after it is introduced
-        sents = sentences(listing + "\n" + rules)
-        route = ""
-        for i, s in enumerate(sents):
-            if re.search(r"without (?:making )?(?:a |any )?purchas|no[- ]purchase (?:method|entry|option)|altern(?:ate|ative) (?:method|means|mode)|AMOE", s, re.I):
-                route += " ".join(sents[i:i + 4]) + " "
-        if route:
-            if re.search(_HARD[0][1], route):
-                out.append("free entry needs an essay")
-            elif _BY_MAIL.search(route) and not _BY_WEB.search(route):
-                out.append("free entry is by mail only")
+        text = listing + "\n" + rules
+        route = free_route(text)
+        if re.search(_HARD[0][1], route):
+            out.append("free entry needs an essay")
+        elif mail_only(text):
+            out.append("free entry is by mail only")
     return list(dict.fromkeys(out))
 
 

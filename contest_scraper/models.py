@@ -31,6 +31,7 @@ class Contest:
     prize_value: str = ""            # largest $ value seen (ARV / "worth")
 
     # entry
+    receipt: bool = False  # entering takes a receipt and there is no simple online free entry
     entry_frequency: str = ""
     entry_methods: list = field(default_factory=list)
     entry_steps: list = field(default_factory=list)
@@ -108,7 +109,7 @@ def normalize_url(url: str) -> str:
     return urlunparse(("https", host, path, "", urlencode(q), ""))
 
 
-SCHEMA = 4  # bump when extraction changes so stored rows are re-processed
+SCHEMA = 8  # bump when extraction changes so stored rows are re-processed
 
 
 def cutoff_date(days: int) -> str:
