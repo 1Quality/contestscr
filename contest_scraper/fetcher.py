@@ -78,6 +78,7 @@ class Fetcher:
         self.respect_robots = respect_robots
         self.verbose = verbose
         self.session = requests.Session()
+        self.problems: dict[str, str] = {}  # host -> why its last failed request failed
         self._proxies = list(proxies or [])  # the user's own; the next one is used when one goes down
         self._use_proxy(0)
         self.session.headers.update({
@@ -155,6 +156,7 @@ class Fetcher:
                     r = self._request(origin + "/robots.txt")
                     if r.status_code in (401, 403):
                         rp.disallow_all = True
+                        self.problems[p.netloc] = f"robots.txt refused (HTTP {r.status_code})"
                     elif r.status_code >= 400:
                         rp.allow_all = True
                     else:
@@ -240,6 +242,9 @@ class Fetcher:
                             resp.encoding = "utf-8"
             except requests.RequestException as e:
                 resp = Response(url=url, error=f"{type(e).__name__}: {e}"[:300])
+                if attempt == 0 and max_age is not None:  # a listing page: worth a second try
+                    time.sleep(3)
+                    continue
                 break
             if resp.status in (429, 503) and attempt == 0:
                 ra = resp.headers.get("retry-after", "")
@@ -251,6 +256,8 @@ class Fetcher:
             break
         if resp.status in (403, 429):
             self._cool(host)
+        if resp.error or resp.status >= 400:
+            self.problems[host] = resp.error.split(":")[0] if resp.error else f"HTTP {resp.status}"
         if self.verbose:
             print(f"  GET {resp.status or resp.error} {url}")
         if resp.error is None and resp.status < 500:

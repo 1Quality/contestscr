@@ -170,7 +170,11 @@ def run_once(a) -> None:
 
         listing_hosts = ("contestcanada", "contestgirl", "redflagdeals", "canadianfreestuff", "online-sweepstakes",
                          "sweetiessweeps", "freebieshark", "contestbee")
-        for host, until in fetcher.cooling().items():
+        cooling = fetcher.cooling()
+        for host, why in fetcher.problems.items():
+            if host not in cooling and any(h in host for h in listing_hosts):
+                print(f"! {host}: a page failed to load ({why}); trying again next check")
+        for host, until in cooling.items():
             if any(h in host for h in listing_hosts):
                 print(f"! {host} blocked or rate-limited us; leaving it alone until {datetime.fromtimestamp(until):%b %d %H:%M}")
         print(f"Kept {len(kept)} ({sum(c.instant_win for c in kept)} instant win, {sum(c.is_new for c in kept)} new), "

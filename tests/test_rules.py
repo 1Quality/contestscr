@@ -192,6 +192,19 @@ class Cooldown(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
 
+class Problems(unittest.TestCase):
+    def test_dropped_connection_is_retried_then_reported(self):
+        import requests
+        from contest_scraper import fetcher as fm
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(fm.time, "sleep"):
+            f = fm.Fetcher(os.path.join(d, "c.sqlite"), delay=0, respect_robots=False)
+            f.session.get = mock.Mock(side_effect=requests.exceptions.ReadTimeout("slow"))
+            self.assertTrue(f.get("https://b.example/x", max_age=300).error)
+            self.assertEqual(f.session.get.call_count, 2)
+            self.assertEqual(f.problems, {"b.example": "ReadTimeout"})
+            f.close()
+
+
 class Proxies(unittest.TestCase):
     def test_next_proxy_when_one_is_down(self):
         import requests
