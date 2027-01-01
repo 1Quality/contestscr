@@ -13,7 +13,7 @@ For Discord, put your webhook URL in `discord_webhook.txt` next to these files. 
 
 ## Run it 24/7 without a PC (GitHub Actions)
 
-`.github/workflows/monitor.yml` checks every hour on GitHub's servers.
+`.github/workflows/monitor.yml` checks twice an hour on GitHub's servers.
 
 1. In the repository: Settings > Secrets and variables > Actions > New repository secret. Name `DISCORD_WEBHOOK_URL`, value your webhook URL.
 2. Actions tab > Contest monitor > Run workflow, to start the first check now. Tick "Send a digest now" to get one without waiting for the morning.
