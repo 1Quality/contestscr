@@ -27,7 +27,7 @@ For Discord, put your webhook URL in `discord_webhook.txt` next to these files. 
 
 ## What Discord gets
 
-- **One digest a day** (after 9:00 by default): a single message with up to 8 contests, each a short card: prize, closing date, number of prizes, who can enter, links.
+- **One digest a day** (after 9:00 by default): a single message with up to 8 contests, each a short card: prize, closing date, number of prizes, who can enter, protections (captchas etc.), links. The best 8 are picked, then contests found since the last digest come first (marked 🆕) and the rest run from closing soonest to latest.
 - **Immediate alerts** only for contests that have just appeared: instant wins, and prizes of $1,000+ closing within 2 days. At most 5 contests a day.
 - Nothing is posted twice, even when a second site lists the same contest later.
 - Contests with no stated value stay in the report but are not posted, unless the prize is obviously big (trip, console, car...).

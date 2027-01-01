@@ -86,7 +86,29 @@ def _entry(c: Contest) -> str:
     return "\n".join(x for x in (who, freq) if x) or "See rules"
 
 
-def card(c: Contest) -> dict:
+_SHORT = [("Cloudflare CDN", "Cloudflare (no challenge)"), ("Cloudflare bot challenge", "Cloudflare bot check"),
+          ("skill-testing", "skill question"), ("identity", "winner ID check"), ("SMS/phone", "phone verification"),
+          ("receipt/PIN", "code/PIN check"), ("automated", "no bots"), ("email verification", "email verification"),
+          ("IP/device", "one entry per device")]
+
+
+def _protections(c: Contest) -> str:
+    """Two short lines: what the entry page uses, and what the rules ask for."""
+    page, rules = [], []
+    for p in c.protections:
+        short = next((s for k, s in _SHORT if k in p), re.sub(r"^Rules: |\s*\((?!v\d).*\)$", "", p))
+        (rules if p.startswith("Rules:") else page).append(short)
+    notes = " ".join(c.notes)
+    if not page:
+        unseen = not c.contest_url or "contest page disallowed" in notes or "JavaScript-rendered" in notes
+        page = ["couldn't check" if unseen else "none found"]
+    out = "Page: " + ", ".join(dict.fromkeys(page))
+    if rules:
+        out += "\nRules: " + ", ".join(dict.fromkeys(rules))
+    return out[:300]
+
+
+def card(c: Contest, new: bool = False) -> dict:
     """One contest as a compact Discord card: title, prize, three quick facts, links."""
     title = re.sub(r"\s*[\[(](?:all canada|no \w\w\b|\w\w(?:[,/]\w\w)* only|canada)[^\])]*[\])]", "", c.title, flags=re.I).strip()
     title = title if len(title) <= 110 else title[:109].rsplit(" ", 1)[0] + "…"
@@ -102,10 +124,11 @@ def card(c: Contest) -> dict:
     fields = [{"name": "📅 Closes", "value": _closes(c), "inline": True},
               {"name": "🏆 Prizes", "value": _prizes(c), "inline": True},
               {"name": "🎟️ Entry", "value": _entry(c), "inline": True},
+              {"name": "🛡️ Protections", "value": _protections(c), "inline": False},
               {"name": "\u200b", "value": "🔗 " + " · ".join(x for x in links if x), "inline": False}]
     if not any(links):
         fields.pop()
-    embed = {"title": ("⚡ " if c.instant_win else "🎁 ") + _esc(title), "color": 0xF1C40F if c.instant_win else 0x2ECC71, "fields": fields}
+    embed = {"title": ("🆕 " if new else "") + ("⚡ " if c.instant_win else "🎁 ") + _esc(title), "color": 0xF1C40F if c.instant_win else 0x2ECC71, "fields": fields}
     url = c.contest_url or c.listing_url
     if url.startswith("http"):
         embed["url"] = url.replace(" ", "%20")
@@ -118,11 +141,19 @@ def _size(e: dict) -> int:
     return len(e["title"]) + len(e.get("description", "")) + sum(len(f["name"]) + len(f["value"]) for f in e["fields"])
 
 
-def build(items: list[Contest], heading: str) -> tuple[dict, list[Contest]]:
-    """One message with a card per contest; returns it with the contests that fitted."""
+def digest_order(items: list[Contest], last_digest_at: str) -> tuple[list[Contest], set[str]]:
+    """New finds since the last digest first (best first), then the rest by closing date, soonest first."""
+    new = [c for c in items if last_digest_at and c.first_seen > last_digest_at]
+    keys = {c.key for c in new}
+    rest = sorted((c for c in items if c.key not in keys), key=lambda c: c.end_date or "9999")
+    return new + rest, keys
+
+
+def build(items: list[Contest], heading: str, new: set[str] = frozenset()) -> tuple[dict, list[Contest]]:
+    """One message with a card per contest, in the order given; returns it with the contests that fitted."""
     used, cards, size = [], [], 0
-    for c in sorted(items, key=lambda c: not c.instant_win):  # instant wins first
-        e = card(c)
+    for c in items:
+        e = card(c, c.key in new)
         if len(cards) == MAX_CARDS or size + _size(e) > MAX_CHARS:
             continue
         cards.append(e)
@@ -170,7 +201,10 @@ def notify(store, kept: list[Contest], webhook: str, *, digest_hour=9, digest_si
     last = store.meta("last_digest")
     due = digest_now or not last or (last < today and now.hour >= digest_hour)
     if due and pool:
-        msg, used = build(pool[:digest_size], f"Top contests · {now:%b} {now.day}")
+        # a digest sent before times were recorded counts as the end of that day
+        since = store.meta("last_digest_at") or (last + "T23:59:59" if last else "")
+        picked, new = digest_order(pool[:digest_size], since)
+        msg, used = build(picked, f"Top contests · {now:%b} {now.day}", new)
         kind = "digest"
     else:
         left = alerts_per_day - int(store.meta("alerts:" + today, "0"))
@@ -187,6 +221,7 @@ def notify(store, kept: list[Contest], webhook: str, *, digest_hour=9, digest_si
     store.mark_notified(used)
     if kind == "digest":
         store.set_meta("last_digest", today)
+        store.set_meta("last_digest_at", now.isoformat(timespec="seconds"))
     else:
         store.set_meta("alerts:" + today, int(store.meta("alerts:" + today, "0")) + len(used))
     return f"Discord: sent 1 {kind} with {len(used)} contests"

@@ -122,6 +122,22 @@ class Spam(unittest.TestCase):
         self.assertEqual(len(self.posts), 1)
         self.assertEqual(len(self.posts[0]["embeds"]), 8)
 
+    def test_digest_order(self):
+        def c(name, end, seen):
+            return make(f"Win $9,000 {name}", url=f"https://x.example/{name}", end=end, first_seen=seen)
+        old, new = "2027-01-01T08:00:00", "2027-01-02T08:00:00"
+        items = [c("late", "2027-05-01", old), c("undated", "", old), c("fresh", "2027-06-01", new), c("soon", "2027-01-05", old)]
+        order, keys = nt.digest_order(items, "2027-01-01T09:00:00")
+        self.assertEqual([x.title.split()[-1] for x in order], ["fresh", "soon", "late", "undated"])
+        self.assertEqual(keys, {items[2].key})
+        self.assertEqual(nt.digest_order(items, "")[1], set())  # first digest ever: nothing is "new"
+
+    def test_protections_line(self):
+        x = make("Win $9,000", protections=["reCAPTCHA v3 (invisible score)", "Rules: skill-testing question"])
+        self.assertEqual(nt._protections(x), "Page: reCAPTCHA v3\nRules: skill question")
+        self.assertIn("none found", nt._protections(make("Win $9,000")))
+        self.assertIn("couldn't check", nt._protections(make("Win $9,000", url="")))
+
     def test_message_fits_discord_limits(self):
         items = [make("Win a trip " + "very long title " * 20, url=f"https://x.example/{i}?" + "q" * 280) for i in range(15)]
         msg, used = nt.build(items, "Top")
